@@ -70,5 +70,18 @@ $DEPLOY /tmp/wars/root/ROOT.war;  ok "ROOT.war deploys at /"      "[ $? = 0 ] &&
 $DEPLOY '/tmp/wars/ml/a#b.war';   ok "a#b.war deploys at /a/b"    "[ $? = 0 ] && [ \"\$(get $U/a/b/)\" = ml ]"
 ok "no directory name contains #" "! ls apps | grep -q '#'"
 
+# the first versioned deploy of an app that still lives in webapps/: Tomcat deletes that copy once a
+# newer version is up and it has no sessions, so a failed deploy must be able to bring it back
+war old legacy old; war l500 legacy l500 http500; war lnew legacy lnew
+cp /tmp/wars/old/legacy.war webapps/legacy.war
+for i in $(seq 1 30); do [ "$(get $U/legacy/)" = old ] && break; sleep 1; done
+$DEPLOY --smoke 'legacy=/legacy/,^200$' /tmp/wars/l500/legacy.war; ok "first versioned deploy that fails its smoke test is rejected" "[ $? != 0 ]"
+ok "the app that lived in webapps/ is served again" "[ \"\$(get $U/legacy/)\" = old ]"
+sleep 1
+$DEPLOY --smoke 'legacy=/legacy/,^200$' /tmp/wars/l500/legacy.war; ok "a second failure is rejected too" "[ $? != 0 ]"
+ok "and the app is still served" "[ \"\$(get $U/legacy/)\" = old ]"
+sleep 1
+$DEPLOY /tmp/wars/lnew/legacy.war; ok "then a good versioned deploy takes over" "[ $? = 0 ] && [ \"\$(get $U/legacy/)\" = lnew ]"
+
 echo "passed $P, failed $F"
 [ $F = 0 ]

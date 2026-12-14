@@ -81,16 +81,18 @@ On a self-hosted runner that already runs on the Tomcat host, call the script di
   Tomcat removes the previous version on its next background run (10 seconds by default) if it has no
   sessions. A stateless API never has any. When the script rolls back and finds the previous version
   gone, it redeploys that version's directory under a new version number.
-- **The first versioned deploy of an app that lives in `webapps/` is one-way.** Tomcat deletes
-  `webapps/<name>.war` once that copy has no sessions, and the script cannot bring it back. Keep a copy.
+- **The first versioned deploy of an app that lives in `webapps/` moves it out of there.** Tomcat
+  deletes `webapps/<name>.war` and its directory once that copy has no sessions. The script copies
+  the app to `apps/<name>-00000000000000` first and redeploys that copy if the new version fails.
+  Apps deployed through an unversioned descriptor in `conf/` are not covered.
 - **English log messages only.** The script reads Tomcat's log to learn that a version started or
   failed. On a non-English Tomcat it rejects the deploy and says so.
 
 ## Tests
 
-`test/e2e.sh` runs 19 checks against a real Tomcat: deploy, session pinning, a WAR that fails to
-start, a WAR that fails its smoke test, restore of an undeployed previous version, pruning, `ROOT.war`
-and a multi-level context.
+`test/e2e.sh` runs 24 checks against a real Tomcat: deploy, session pinning, a WAR that fails to
+start, a WAR that fails its smoke test, restore of an undeployed previous version, pruning, `ROOT.war`,
+a multi-level context, and the first versioned deploy of an app that lives in `webapps/`.
 
 ```sh
 docker run --rm -v "$PWD":/w:ro tomcat:11.0 bash /w/test/e2e.sh

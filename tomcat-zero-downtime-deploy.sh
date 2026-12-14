@@ -19,7 +19,8 @@
 # pointing at it, wait for Tomcat to start it, run an HTTP smoke test. If that fails, delete the
 # descriptor: Tomcat undeploys the new version and the old one never stopped serving (if Tomcat has
 # already undeployed the old one, it is redeployed from its directory). If it passes, repoint
-# APPS/<name>-current and prune old directories. Requests without a session go to the newest
+# APPS/<name>-current and prune old directories. An app that still lives in webapps/ is copied to
+# APPS/ before its first versioned deploy, so that it can be brought back the same way. Requests without a session go to the newest
 # version; requests with a session stay on the version that owns it until the session ends.
 #
 # Why descriptors and not <name>##<version>.war: Tomcat unpacks that to a directory with '#' in its
@@ -102,6 +103,8 @@ start() {
 restore_prev() {
   [ -n "$PREV" ] && [ -d "$PREV" ] || return 0
   deployed "$PREV" && return 0
+  # the seed stands in for the copy in webapps/: while Tomcat still serves that one, there is nothing to restore
+  [ "$PREV" = "$SEED" ] && { [ -e "$BASE/webapps/$NAME.war" ] || [ -d "$BASE/webapps/$NAME" ]; } && return 0
   sleep 1   # a version string strictly greater than the failed one
   start "$PREV" "$(date -u +%Y%m%d%H%M%S)"
   echo "!! Tomcat had already undeployed the previous version; redeployed $PREV as version $V (start=$STATE)"
@@ -116,7 +119,6 @@ for w in "$@"; do
   CTX=/${NAME//\#//}; [ "$NAME" = ROOT ] && CTX=
   NEWV=$(date -u +%Y%m%d%H%M%S)                   # UTC and fixed width: later deploy = greater string, even across DST
   DOC=$APPS/$SAFE-$NEWV
-  PREV=$(readlink "$APPS/$SAFE-current" 2>/dev/null)   # the last version that passed its smoke test
   SPEC=${SMOKE[$NAME]:-}; SPATH=${SPEC%%,*}; SOK=
   case "$SPEC" in *,*) SOK=${SPEC#*,} ;; esac
   SPATH=${SPATH:-$CTX/}; SOK=${SOK:-'^([23][0-9][0-9]|401|403)$'}
@@ -127,9 +129,20 @@ for w in "$@"; do
     echo "!! $NEWEST sorts after version $NEWV, so the new version would never get traffic; remove it first"
     FAIL=1; continue
   fi
+  # what to fall back to: the directory the newest deployed version runs from
+  PREV=; [ -n "$NEWEST" ] && PREV=$(sed -n 's/.*docBase="\([^"]*\)".*/\1/p' "$NEWEST")
+  SEED=$APPS/$SAFE-00000000000000                 # sorts before every real version
   if [ -e "$BASE/webapps/$NAME.war" ] || [ -d "$BASE/webapps/$NAME" ]; then
     if [ -z "$NEWEST" ]; then
-      echo "!! warning: first versioned deploy of $NAME: Tomcat deletes webapps/$NAME(.war) once that copy has no sessions, and this script cannot restore it; keep a copy"
+      # First versioned deploy of an app that lives in webapps/. Tomcat deletes that copy as soon as a
+      # newer version is up and it has no sessions, so keep a copy to fall back to.
+      if [ ! -d "$SEED" ]; then
+        if [ -d "$BASE/webapps/$NAME" ]; then cp -a "$BASE/webapps/$NAME" "$SEED"
+        else mkdir -p "$SEED" && unpack "$BASE/webapps/$NAME.war" "$SEED"
+        fi || { echo "!! cannot copy webapps/$NAME to $SEED"; rm -rf "$SEED"; FAIL=1; continue; }
+      fi
+      PREV=$SEED
+      echo "== first versioned deploy of $NAME: copied webapps/$NAME to $SEED; Tomcat deletes the webapps copy once it has no sessions"
     elif [ "$BASE/webapps/$NAME.war" -nt "$NEWEST" ]; then
       echo "!! warning: webapps/$NAME.war is newer than the current descriptor; as the unversioned (lowest) version it gets no new sessions"
     fi
