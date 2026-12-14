@@ -1,0 +1,57 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tomcat: ['9.0', '10.1', '11.0']
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD":/w:ro tomcat:${{ matrix.tomcat }} bash /w/test/e2e.sh
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tomcat with sshd
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/key"
+          docker run -d --name tc -p 8080:8080 -p 2222:22 -v "$PWD":/w:ro -v "$RUNNER_TEMP/key.pub":/k.pub:ro tomcat:11.0 bash /w/test/sshd-tomcat.sh
+          for i in $(seq 1 90); do curl -s -o /dev/null localhost:8080 && ssh-keyscan -p 2222 localhost 2>/dev/null | grep -q . && break; sleep 2; done
+          ssh-keyscan -p 2222 localhost > "$RUNNER_TEMP/known_hosts" 2>/dev/null
+          { echo 'SSH_KEY<<EOF'; cat "$RUNNER_TEMP/key"; echo EOF; echo 'KNOWN_HOSTS<<EOF'; cat "$RUNNER_TEMP/known_hosts"; echo EOF; } >> "$GITHUB_ENV"
+          mkdir one two
+          echo one > one/index.jsp && (cd one && zip -q ../app.war index.jsp)
+          echo two > two/index.jsp && (cd two && zip -q app.war index.jsp)
+      - name: deploy as the Tomcat user
+        uses: ./
+        with:
+          wars: app.war
+          host: localhost
+          port: 2222
+          user: root
+          ssh-key: ${{ env.SSH_KEY }}
+          known-hosts: ${{ env.KNOWN_HOSTS }}
+          base: /usr/local/tomcat
+      - run: test "$(curl -s localhost:8080/app/ | tr -d '[:space:]')" = one
+      - name: deploy as another user through sudo
+        uses: ./
+        with:
+          wars: two/app.war
+          host: localhost
+          port: 2222
+          user: deployer
+          sudo-user: root
+          ssh-key: ${{ env.SSH_KEY }}
+          known-hosts: ${{ env.KNOWN_HOSTS }}
+          base: /usr/local/tomcat
+          smoke: app=/app/,^200$
+      - run: test "$(curl -s localhost:8080/app/ | tr -d '[:space:]')" = two
+      - if: failure()
+        run: docker logs tc | tail -60

@@ -1,0 +1,64 @@
+name: Tomcat zero-downtime deploy
+description: Deploy WARs to Apache Tomcat over SSH with no downtime, a smoke test and automatic rollback
+branding:
+  icon: upload-cloud
+  color: orange
+inputs:
+  wars:
+    description: WAR files on the runner, separated by spaces or newlines (globs allowed, no spaces in paths)
+    required: true
+  host:
+    description: Tomcat host to SSH to
+    required: true
+  user:
+    description: SSH user
+    required: true
+  port:
+    description: SSH port
+    default: '22'
+  ssh-key:
+    description: SSH private key
+    required: true
+  known-hosts:
+    description: known_hosts lines for the host (output of ssh-keyscan), so the host key is pinned
+    required: true
+  base:
+    description: CATALINA_BASE on the host
+    required: true
+  sudo-user:
+    description: Run the deploy as this user with sudo -n -u, when Tomcat does not run as the SSH user
+  apps:
+    description: Directory for unpacked versions, outside webapps/ (default BASE/apps)
+  url:
+    description: Base URL for smoke requests, as seen from the host (default http://127.0.0.1:8080)
+  smoke:
+    description: One NAME=PATH[,REGEX] per line - smoke path and accepted HTTP status regex for NAME.war
+  keep:
+    description: Undeployed old versions to keep on disk per app (default 1)
+  timeout:
+    description: Seconds to wait for a version to start (default 300)
+  tomcat-host:
+    description: Tomcat Host name (default localhost)
+  log:
+    description: Tomcat log to watch (default logs/catalina.out, else today's catalina.<date>.log)
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:   # inputs go through the environment, never interpolated into the script
+        INPUT_WARS: ${{ inputs.wars }}
+        INPUT_HOST: ${{ inputs.host }}
+        INPUT_USER: ${{ inputs.user }}
+        INPUT_PORT: ${{ inputs.port }}
+        INPUT_SSH_KEY: ${{ inputs.ssh-key }}
+        INPUT_KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_SUDO_USER: ${{ inputs.sudo-user }}
+        INPUT_APPS: ${{ inputs.apps }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_SMOKE: ${{ inputs.smoke }}
+        INPUT_KEEP: ${{ inputs.keep }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_TOMCAT_HOST: ${{ inputs.tomcat-host }}
+        INPUT_LOG: ${{ inputs.log }}
+      run: bash "$GITHUB_ACTION_PATH/action.sh"
